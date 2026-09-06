@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.ssh-vpn" path="/org/gnome/shell/extensions/ssh-vpn/">
+    <key name="profiles-json" type="s">
+      <default>"[]"</default>
+      <summary>Profiles JSON array</summary>
+    </key>
+    <key name="default-profile-id" type="s">
+      <default>""</default>
+      <summary>Default profile id</summary>
+    </key>
+  </schema>
+</schemalist>

@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+STATE_DIR="${SSH_VPN_STATE_DIR:-/run/ssh-vpn}"
+SSHUTTLE_BIN="${SSH_VPN_SSHUTTLE:-sshuttle}"
+PID_FILE="$STATE_DIR/sshuttle.pid"
+STATE_FILE="$STATE_DIR/state.json"
+
+mkdir -p "$STATE_DIR"
+
+# Escape a string for embedding inside a JSON string literal (backslash and
+# double-quote only; profile names are validated upstream to exclude control
+# characters, but this keeps the JSON well-formed regardless).
+json_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  printf '%s' "$s"
+}
+
+cmd_status() {
+  local connected=false pid=null name=""
+  if [[ -f "$PID_FILE" ]]; then
+    local p
+    p="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null; then
+      connected=true
+      pid="$p"
+      if [[ -f "$STATE_FILE" ]]; then
+        name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("profileName",""))' "$STATE_FILE" 2>/dev/null || true)"
+      fi
+    fi
+  fi
+  printf '{"connected":%s,"pid":%s,"profileName":"%s"}\n' \
+    "$connected" "$pid" "$(json_escape "$name")"
+}
+
+cmd_stop() {
+  if [[ -f "$PID_FILE" ]]; then
+    local p
+    p="$(cat "$PID_FILE")"
+    if [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null; then
+      kill -TERM "$p" 2>/dev/null || true
+      for _ in 1 2 3 4 5; do
+        kill -0 "$p" 2>/dev/null || break
+        sleep 0.2
+      done
+      kill -KILL "$p" 2>/dev/null || true
+    fi
+  fi
+  rm -f "$PID_FILE" "$STATE_FILE"
+  cmd_status
+}
+
+parse_start_args() {
+  user=""; host=""; port="22"; exclude=""; key=""; askpass=""; profile_name=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --user) user="$2"; shift 2 ;;
+      --host) host="$2"; shift 2 ;;
+      --port) port="$2"; shift 2 ;;
+      --exclude) exclude="$2"; shift 2 ;;
+      --key) key="$2"; shift 2 ;;
+      --askpass) askpass="$2"; shift 2 ;;
+      --profile-name) profile_name="$2"; shift 2 ;;
+      *) echo "unknown arg: $1" >&2; exit 1 ;;
+    esac
+  done
+  if [[ -z "$user" || -z "$host" || -z "$exclude" ]]; then
+    echo "start requires --user --host --exclude" >&2
+    exit 1
+  fi
+}
+
+cmd_start() {
+  if ! command -v "$SSHUTTLE_BIN" >/dev/null 2>&1; then
+    echo "sshuttle not found" >&2
+    exit 2
+  fi
+  local st
+  st="$(cmd_status)"
+  echo "$st" | grep -q '"connected":true' && exit 3
+
+  local remote="${user}@${host}:${port}"
+  local ssh_e="ssh -o BatchMode=no -o StrictHostKeyChecking=accept-new"
+  if [[ -n "${key}" ]]; then
+    ssh_e+=" -i $(printf '%q' "$key")"
+  fi
+  if [[ -n "${askpass}" ]]; then
+    export SSH_ASKPASS="$askpass"
+    export SSH_ASKPASS_REQUIRE=force
+    export DISPLAY="${DISPLAY:-:0}"
+    ssh_e+=" -o PreferredAuthentications=password -o PubkeyAuthentication=no"
+  fi
+
+  local err_file
+  err_file="$(mktemp)"
+  if "$SSHUTTLE_BIN" --help 2>&1 | grep -q -- '--daemon'; then
+    if ! "$SSHUTTLE_BIN" -r "$remote" 0.0.0.0/0 -x "$exclude" --dns \
+        -e "$ssh_e" --daemon --pidfile "$PID_FILE" 2>"$err_file"; then
+      [[ -s "$err_file" ]] && cat "$err_file" >&2 || echo "sshuttle failed to start" >&2
+      rm -f "$err_file"
+      exit 4
+    fi
+    local p
+    p="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [[ -z "$p" ]] || ! kill -0 "$p" 2>/dev/null; then
+      [[ -s "$err_file" ]] && cat "$err_file" >&2 || echo "sshuttle failed to start" >&2
+      rm -f "$PID_FILE" "$err_file"
+      exit 4
+    fi
+  else
+    "$SSHUTTLE_BIN" -r "$remote" 0.0.0.0/0 -x "$exclude" --dns -e "$ssh_e" 2>"$err_file" &
+    local spid=$!
+    sleep 0.5
+    if ! kill -0 "$spid" 2>/dev/null; then
+      wait "$spid" 2>/dev/null || true
+      [[ -s "$err_file" ]] && cat "$err_file" >&2 || echo "sshuttle failed to start" >&2
+      rm -f "$err_file"
+      exit 4
+    fi
+    echo "$spid" > "$PID_FILE"
+  fi
+  rm -f "$err_file"
+  printf '{"profileName":"%s"}\n' "$(json_escape "$profile_name")" > "$STATE_FILE"
+  cmd_status
+}
+
+case "${1:-}" in
+  start) shift; parse_start_args "$@"; cmd_start ;;
+  stop) cmd_stop ;;
+  status) cmd_status ;;
+  *) echo "usage: $0 start|stop|status" >&2; exit 1 ;;
+esac

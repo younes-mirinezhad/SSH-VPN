@@ -1,0 +1,9 @@
+{
+  "uuid": "ssh-vpn@local",
+  "name": "SSH VPN",
+  "description": "Quick Settings VPN via sshuttle over SSH",
+  "version": 1,
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "settings-schema": "org.gnome.shell.extensions.ssh-vpn",
+  "url": "https://localhost/ssh-vpn"
+}
