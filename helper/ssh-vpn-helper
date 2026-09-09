@@ -5,6 +5,8 @@ STATE_DIR="${SSH_VPN_STATE_DIR:-/run/ssh-vpn}"
 SSHUTTLE_BIN="${SSH_VPN_SSHUTTLE:-sshuttle}"
 PID_FILE="$STATE_DIR/sshuttle.pid"
 STATE_FILE="$STATE_DIR/state.json"
+POLKIT_RULE="${SSH_VPN_POLKIT_RULE:-/etc/polkit-1/rules.d/50-ssh-vpn-passwordless.rules}"
+POLKIT_RULE_SRC="${SSH_VPN_POLKIT_RULE_SRC:-/usr/local/lib/ssh-vpn/50-ssh-vpn-passwordless.rules}"
 
 mkdir -p "$STATE_DIR"
 
@@ -19,7 +21,7 @@ json_escape() {
 }
 
 cmd_status() {
-  local connected=false pid=null name=""
+  local connected=false pid=null name="" id=""
   if [[ -f "$PID_FILE" ]]; then
     local p
     p="$(cat "$PID_FILE" 2>/dev/null || true)"
@@ -28,11 +30,12 @@ cmd_status() {
       pid="$p"
       if [[ -f "$STATE_FILE" ]]; then
         name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("profileName",""))' "$STATE_FILE" 2>/dev/null || true)"
+        id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("profileId",""))' "$STATE_FILE" 2>/dev/null || true)"
       fi
     fi
   fi
-  printf '{"connected":%s,"pid":%s,"profileName":"%s"}\n' \
-    "$connected" "$pid" "$(json_escape "$name")"
+  printf '{"connected":%s,"pid":%s,"profileName":"%s","profileId":"%s"}\n' \
+    "$connected" "$pid" "$(json_escape "$name")" "$(json_escape "$id")"
 }
 
 cmd_stop() {
@@ -53,7 +56,7 @@ cmd_stop() {
 }
 
 parse_start_args() {
-  user=""; host=""; port="22"; exclude=""; key=""; askpass=""; profile_name=""
+  user=""; host=""; port="22"; exclude=""; key=""; askpass=""; profile_name=""; profile_id=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --user) user="$2"; shift 2 ;;
@@ -63,6 +66,7 @@ parse_start_args() {
       --key) key="$2"; shift 2 ;;
       --askpass) askpass="$2"; shift 2 ;;
       --profile-name) profile_name="$2"; shift 2 ;;
+      --profile-id) profile_id="$2"; shift 2 ;;
       *) echo "unknown arg: $1" >&2; exit 1 ;;
     esac
   done
@@ -122,13 +126,31 @@ cmd_start() {
     echo "$spid" > "$PID_FILE"
   fi
   rm -f "$err_file"
-  printf '{"profileName":"%s"}\n' "$(json_escape "$profile_name")" > "$STATE_FILE"
+  printf '{"profileName":"%s","profileId":"%s"}\n' \
+    "$(json_escape "$profile_name")" "$(json_escape "$profile_id")" > "$STATE_FILE"
   cmd_status
+}
+
+cmd_enable_passwordless() {
+  if [[ ! -f "$POLKIT_RULE_SRC" ]]; then
+    echo "passwordless rule source missing: $POLKIT_RULE_SRC" >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$POLKIT_RULE")"
+  install -m 644 "$POLKIT_RULE_SRC" "$POLKIT_RULE"
+  printf '{"passwordless":true}\n'
+}
+
+cmd_disable_passwordless() {
+  rm -f "$POLKIT_RULE"
+  printf '{"passwordless":false}\n'
 }
 
 case "${1:-}" in
   start) shift; parse_start_args "$@"; cmd_start ;;
   stop) cmd_stop ;;
   status) cmd_status ;;
-  *) echo "usage: $0 start|stop|status" >&2; exit 1 ;;
+  enable-passwordless) cmd_enable_passwordless ;;
+  disable-passwordless) cmd_disable_passwordless ;;
+  *) echo "usage: $0 start|stop|status|enable-passwordless|disable-passwordless" >&2; exit 1 ;;
 esac

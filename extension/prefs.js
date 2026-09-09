@@ -1,10 +1,13 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
 import { ExtensionPreferences, gettext as _ } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import * as profiles from './profiles.js';
 import * as keyring from './keyring.js';
+import * as vpn from './vpnService.js';
+import { clampRestartMinutes } from './settingsUtil.js';
 
 const AUTH_KEY = 0;
 const AUTH_PASSWORD = 1;
@@ -42,6 +45,88 @@ export default class SshVpnPrefs extends ExtensionPreferences {
         const settings = this.getSettings();
 
         const page = new Adw.PreferencesPage({ title: _('SSH VPN') });
+
+        const permGroup = new Adw.PreferencesGroup({
+            title: _('Permissions'),
+            description: _('Control whether starting/stopping the VPN asks for your PC password.'),
+        });
+        const passwordlessRow = new Adw.SwitchRow({
+            title: _('Allow VPN control without password'),
+            subtitle: _('Uses Polkit for this app only. Enabling may ask once.'),
+        });
+        passwordlessRow.set_active(settings.get_boolean('passwordless-helper'));
+        let passwordlessBusy = false;
+        passwordlessRow.connect('notify::active', () => {
+            if (passwordlessBusy)
+                return;
+            const want = passwordlessRow.get_active();
+            passwordlessBusy = true;
+            passwordlessRow.sensitive = false;
+            void (async () => {
+                try {
+                    if (want)
+                        await vpn.enablePasswordless();
+                    else
+                        await vpn.disablePasswordless();
+                    settings.set_boolean('passwordless-helper', want);
+                } catch (e) {
+                    passwordlessRow.set_active(settings.get_boolean('passwordless-helper'));
+                    window.add_toast(Adw.Toast.new(
+                        _('Could not update password setting: %s').format(e.message || String(e))
+                    ));
+                } finally {
+                    passwordlessRow.sensitive = true;
+                    passwordlessBusy = false;
+                }
+            })();
+        });
+        permGroup.add(passwordlessRow);
+        page.add(permGroup);
+
+        const connGroup = new Adw.PreferencesGroup({
+            title: _('Connection'),
+            description: _('Periodically restart the VPN while it is connected.'),
+        });
+        const autoRestartRow = new Adw.SwitchRow({
+            title: _('Auto restart VPN'),
+            subtitle: _('Stop and start on a fixed interval'),
+        });
+        settings.bind(
+            'auto-restart-enabled',
+            autoRestartRow,
+            'active',
+            Gio.SettingsBindFlags.DEFAULT
+        );
+
+        const minutesRow = new Adw.SpinRow({
+            title: _('Restart every (minutes)'),
+            adjustment: new Gtk.Adjustment({
+                lower: 1,
+                upper: 24 * 60,
+                step_increment: 1,
+                page_increment: 5,
+                value: clampRestartMinutes(settings.get_int('auto-restart-minutes')),
+            }),
+        });
+        minutesRow.set_digits(0);
+        const syncMinutesSensitive = () => {
+            minutesRow.sensitive = autoRestartRow.get_active();
+        };
+        syncMinutesSensitive();
+        autoRestartRow.connect('notify::active', syncMinutesSensitive);
+        minutesRow.connect('notify::value', () => {
+            settings.set_int('auto-restart-minutes', clampRestartMinutes(minutesRow.get_value()));
+        });
+        settings.connect('changed::auto-restart-minutes', () => {
+            const v = clampRestartMinutes(settings.get_int('auto-restart-minutes'));
+            if (minutesRow.get_value() !== v)
+                minutesRow.set_value(v);
+        });
+
+        connGroup.add(autoRestartRow);
+        connGroup.add(minutesRow);
+        page.add(connGroup);
+
         const group = new Adw.PreferencesGroup({ title: _('Profiles') });
         page.add(group);
         window.add(page);

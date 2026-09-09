@@ -16,6 +16,7 @@ sudo apt-get install -y sshuttle python3 libsecret-1-0 polkitd pkexec
 
 sudo install -d /usr/local/lib/ssh-vpn
 sudo install -m 755 "$ROOT/helper/ssh-vpn-helper" /usr/local/lib/ssh-vpn/ssh-vpn-helper
+sudo install -m 644 "$ROOT/polkit/50-ssh-vpn-passwordless.rules" /usr/local/lib/ssh-vpn/50-ssh-vpn-passwordless.rules
 sudo install -m 644 "$ROOT/polkit/com.sshvpn.policy" /usr/share/polkit-1/actions/com.sshvpn.policy
 
 rm -rf "$EXT_DIR"

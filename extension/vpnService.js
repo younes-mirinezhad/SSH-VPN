@@ -78,12 +78,21 @@ export async function connect(profile, opts = {}) {
         '--port', String(profile.port || 22),
         '--exclude', profile.excludeIp,
         '--profile-name', profile.name,
+        '--profile-id', profile.id || '',
     ];
     if (profile.auth === 'key' && profile.keyPath)
         args.push('--key', profile.keyPath);
     if (profile.auth === 'password' && opts.askpassPath)
         args.push('--askpass', opts.askpassPath);
     return runPkexec(args);
+}
+
+export async function enablePasswordless() {
+    return runPkexec(['enable-passwordless']);
+}
+
+export async function disablePasswordless() {
+    return runPkexec(['disable-passwordless']);
 }
 
 function shellSingleQuoted(value) {

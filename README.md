@@ -36,6 +36,19 @@ Per profile:
 | Exclude IP | Passed to sshuttle `-x` (usually the SSH server public IP) |
 | Auth | Private key path **or** password (stored in the system keyring) |
 
+### Permissions
+
+| Setting | Description |
+|--------|-------------|
+| Allow VPN control without password | Installs a Polkit rule so `pkexec` does not ask for your PC password for this helper. Enabling may prompt once. This does **not** store your password; it only weakens prompts for this app’s helper. |
+
+### Connection
+
+| Setting | Description |
+|--------|-------------|
+| Auto restart VPN | While connected, stop and start the VPN on a fixed interval |
+| Restart every (minutes) | Interval in minutes (minimum 1, default 15) |
+
 Set one profile as **Default**. The Quick Settings main button toggles that profile.
 
 ![SSH VPN preferences — profiles list](screenshots/prefs.png)
@@ -59,4 +72,4 @@ Set one profile as **Default**. The Quick Settings main button toggles that prof
 ./uninstall.sh
 ```
 
-Removes the extension, helper, and Polkit policy. Leaves the `sshuttle` package installed (`sudo apt remove sshuttle` if you want that gone too).
+Removes the extension, helper, and Polkit policy. Also removes the passwordless Polkit rule file (`/etc/polkit-1/rules.d/50-ssh-vpn-passwordless.rules`) if it was installed. Leaves the `sshuttle` package installed (`sudo apt remove sshuttle` if you want that gone too).

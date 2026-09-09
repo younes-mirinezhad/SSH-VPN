@@ -9,5 +9,17 @@
       <default>""</default>
       <summary>Default profile id</summary>
     </key>
+    <key name="passwordless-helper" type="b">
+      <default>false</default>
+      <summary>Allow VPN helper without Polkit password prompt</summary>
+    </key>
+    <key name="auto-restart-enabled" type="b">
+      <default>false</default>
+      <summary>Periodically stop and start VPN while connected</summary>
+    </key>
+    <key name="auto-restart-minutes" type="i">
+      <default>15</default>
+      <summary>Minutes between auto-restarts</summary>
+    </key>
   </schema>
 </schemalist>
