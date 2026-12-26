@@ -7,6 +7,7 @@ PID_FILE="$STATE_DIR/sshuttle.pid"
 STATE_FILE="$STATE_DIR/state.json"
 POLKIT_RULE="${SSH_VPN_POLKIT_RULE:-/etc/polkit-1/rules.d/50-ssh-vpn-passwordless.rules}"
 POLKIT_RULE_SRC="${SSH_VPN_POLKIT_RULE_SRC:-/usr/local/lib/ssh-vpn/50-ssh-vpn-passwordless.rules}"
+KNOWN_HOSTS="${SSH_VPN_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
 
 mkdir -p "$STATE_DIR"
 
@@ -146,11 +147,46 @@ cmd_disable_passwordless() {
   printf '{"passwordless":false}\n'
 }
 
+parse_clear_args() {
+  host=""; port="22"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --host) host="$2"; shift 2 ;;
+      --port) port="$2"; shift 2 ;;
+      *) echo "unknown arg: $1" >&2; exit 1 ;;
+    esac
+  done
+  if [[ -z "$host" ]]; then
+    echo "clear-host-keys requires --host" >&2
+    exit 1
+  fi
+  if [[ ! "$host" =~ ^[A-Za-z0-9._:-]+$ ]]; then
+    echo "invalid host" >&2
+    exit 1
+  fi
+  if [[ ! "$port" =~ ^[0-9]+$ ]] || (( port < 1 || port > 65535 )); then
+    echo "invalid port" >&2
+    exit 1
+  fi
+}
+
+cmd_clear_host_keys() {
+  # sshuttle runs as root, so stale entries live in root's known_hosts.
+  # Remove both the default-port name and the [host]:port form.
+  if [[ -f "$KNOWN_HOSTS" ]]; then
+    ssh-keygen -f "$KNOWN_HOSTS" -R "$host" >/dev/null
+    ssh-keygen -f "$KNOWN_HOSTS" -R "[${host}]:${port}" >/dev/null
+  fi
+  printf '{"cleared":true,"host":"%s","port":"%s"}\n' \
+    "$(json_escape "$host")" "$(json_escape "$port")"
+}
+
 case "${1:-}" in
   start) shift; parse_start_args "$@"; cmd_start ;;
   stop) cmd_stop ;;
   status) cmd_status ;;
   enable-passwordless) cmd_enable_passwordless ;;
   disable-passwordless) cmd_disable_passwordless ;;
-  *) echo "usage: $0 start|stop|status|enable-passwordless|disable-passwordless" >&2; exit 1 ;;
+  clear-host-keys) shift; parse_clear_args "$@"; cmd_clear_host_keys ;;
+  *) echo "usage: $0 start|stop|status|enable-passwordless|disable-passwordless|clear-host-keys" >&2; exit 1 ;;
 esac

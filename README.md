@@ -36,6 +36,8 @@ Per profile:
 | Exclude IP | Passed to sshuttle `-x` (usually the SSH server public IP) |
 | Auth | Private key path **or** password (stored in the system keyring) |
 
+Each profile row also has **Clear old SSH information**. The VPN helper runs as root, so this removes that profile’s saved SSH host keys from root’s `known_hosts`. Use it when a server’s host key has changed and the app can no longer connect.
+
 ### Permissions
 
 | Setting | Description |

@@ -192,6 +192,17 @@ export default class SshVpnPrefs extends ExtensionPreferences {
             });
             row.add_suffix(editButton);
 
+            const clearSshButton = new Gtk.Button({
+                label: _('Clear old SSH information'),
+                valign: Gtk.Align.CENTER,
+                tooltip_text: _('Remove saved SSH host keys for this profile'),
+                css_classes: ['flat'],
+            });
+            clearSshButton.connect('clicked', () => {
+                this._confirmClearOldSsh(window, profile);
+            });
+            row.add_suffix(clearSshButton);
+
             const deleteButton = new Gtk.Button({
                 icon_name: 'user-trash-symbolic',
                 valign: Gtk.Align.CENTER,
@@ -215,6 +226,41 @@ export default class SshVpnPrefs extends ExtensionPreferences {
             group.add(emptyRow);
             this._rows.push(emptyRow);
         }
+    }
+
+    _confirmClearOldSsh(window, profile) {
+        const dialog = new Adw.AlertDialog({
+            heading: _('Clear old SSH information?'),
+            body: _('This removes saved SSH host keys for %s (%s:%s). The next VPN connection will save the server\'s current keys.').format(
+                profile.name,
+                profile.host,
+                String(profile.port || 22)
+            ),
+        });
+        dialog.add_response('cancel', _('Cancel'));
+        dialog.add_response('clear', _('Clear old SSH information'));
+        dialog.set_response_appearance('clear', Adw.ResponseAppearance.DESTRUCTIVE);
+        dialog.set_default_response('cancel');
+        dialog.set_close_response('cancel');
+
+        dialog.connect('response', async (_dlg, response) => {
+            if (response !== 'clear')
+                return;
+            try {
+                await vpn.clearOldSshInformation(profile);
+                window.add_toast(Adw.Toast.new(
+                    _('Cleared old SSH information for %s.').format(profile.name)
+                ));
+            } catch (e) {
+                if (e.code === 'CANCELLED')
+                    return;
+                window.add_toast(Adw.Toast.new(
+                    _('Could not clear old SSH information: %s').format(e.message || String(e))
+                ));
+            }
+        });
+
+        dialog.present(window);
     }
 
     _confirmDelete(window, settings, group, profile) {

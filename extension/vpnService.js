@@ -95,6 +95,14 @@ export async function disablePasswordless() {
     return runPkexec(['disable-passwordless']);
 }
 
+export async function clearOldSshInformation(profile) {
+    return runPkexec([
+        'clear-host-keys',
+        '--host', profile.host,
+        '--port', String(profile.port || 22),
+    ]);
+}
+
 function shellSingleQuoted(value) {
     return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
